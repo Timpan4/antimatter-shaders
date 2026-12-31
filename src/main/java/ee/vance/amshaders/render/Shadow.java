@@ -1030,18 +1030,18 @@ final class Shadow {
     private WeakReference<ClientLevel> heldIn = new WeakReference<>(null);
     private boolean tickFrame;
 
-    /** A live map stays for a small turn within the padded view, a tick longer on a tick frame. */
+    /** A live map stays while the view and all tracked casters remain still, a tick longer on a tick frame. */
     private boolean holds(boolean present, long now) {
         if (!liveValid || tiles == null || composedOn != drawnNs) return false;
         long age = now - composedAt;
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null || heldIn.get() != level || age < 0) return false;
-        if (present && age < (tickFrame ? TICK_HOLD : HOLD) && casters.covers(state)) return true;
+        if (present && age < (tickFrame ? TICK_HOLD : HOLD) && casters.steady(state)) return true;
         return tiles.reusable && age < BRIEF_NS && casters.still(state);
     }
 
     static boolean canDefer(int why, boolean tickFrame, long age) {
-        return tickFrame && (why == 2 || why == 4 || why == 5) && age >= 0 && age < TICK_HOLD;
+        return tickFrame && (why == 2 || why == 5) && age >= 0 && age < TICK_HOLD;
     }
 
     /** The map stays for this frame, read with the light it was drawn with. The next frame in the same tick finds the same reason. */
@@ -1111,14 +1111,11 @@ final class Shadow {
         if (liveCasters() && valid) {
             boolean hasCaster = casters.present(state);
             if (ShadowCopies.canUseTerrain(hasCaster, !comp.isEmpty(), mipmap)) {
-                // Keep the render boundary even when both the caster and its entire copy pass disappear.
-                Minecraft.getInstance().renderBuffers().bufferSource().endBatch();
                 liveValid = false;
                 idleId = -1;
             } else if (idleShadow(hasCaster, t0)) {
-                Minecraft.getInstance().renderBuffers().bufferSource().endBatch();
+                // reuse idle player shadow without flushing world buffers
             } else if (holds(hasCaster, t0)) {
-                Minecraft.getInstance().renderBuffers().bufferSource().endBatch();
                 liveKept++;
                 idleId = -1; // noted down for a map that was not drawn
             } else {
@@ -1775,7 +1772,7 @@ final class Shadow {
                 }
                 tiles.draw(restoreFbo(live, d1 ? live.depth1 : live.depth0),
                         d1 ? src.depth1 : src.depth0, src.colorA[0], src.colorA[1], false);
-                // leave the binding a full seed leaves: whatever the casters' first flush draws lands in the same place
+                // leave the binding a full seed leaves
                 GlStateManager._glBindFramebuffer(GL30C.GL_FRAMEBUFFER, 0);
                 tileFrames++;
             } else {
@@ -2128,10 +2125,12 @@ final class Shadow {
     /** Shaders off with the pipeline kept: the shadow maps go; the next shadow pass allocates them again (valid false). */
     void release() {
         deleteAll();
+        casters.close();
     }
 
     void close() {
         deleteAll();
+        casters.close();
         if (tiles != null) tiles.close();
         if (mergeProgram > 0) {
             GlStateManager.glDeleteProgram(mergeProgram);

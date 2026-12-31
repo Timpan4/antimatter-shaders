@@ -1,14 +1,17 @@
 package ee.vance.amshaders.render;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import ee.vance.amshaders.Log;
+import ee.vance.amshaders.mixin.BufferSourceAccessor;
 import ee.vance.amshaders.pack.PackInfo;
 import ee.vance.amshaders.pack.ShadowPick;
 import ee.vance.amshaders.pack.ShadowSweep;
 import ee.vance.amshaders.uniform.FrameState;
 import ee.vance.antimatter.api.ShaderBridge;
+import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -32,7 +35,9 @@ import org.joml.Matrix4f;
 import org.joml.Matrix4fStack;
 import org.joml.Vector3f;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.SequencedMap;
 
 /**
  * Entities and block entities in the shadow map (shadowEntities, shadowBlockEntities, shadowPlayer of shaders.properties;
@@ -58,6 +63,9 @@ public final class ShadowEntities {
     private long drawnSignature = Long.MIN_VALUE;
     private final PoseStack pose = new PoseStack();
     private final Matrix4f savedProjection = new Matrix4f();
+    private static MultiBufferSource.BufferSource activeShadowBuffer;
+    private MultiBufferSource.BufferSource shadowBuffer;
+    private List<ByteBufferBuilder> ownedBuilders = List.of();
     // stats
     long drawnEntities;
     long drawnBlockEntities;
@@ -171,10 +179,62 @@ public final class ShadowEntities {
         return e instanceof LivingEntity l ? Mth.rotLerp(pt, l.yBodyRotO, l.yBodyRot) : Mth.rotLerp(pt, e.yRotO, e.getYRot());
     }
 
+    /** The isolated buffer source active while shadow casters render, or null outside that pass. */
+    public static MultiBufferSource.BufferSource activeBuffer() {
+        return activeShadowBuffer;
+    }
+
+    private MultiBufferSource.BufferSource shadowBuffer(Minecraft mc) {
+        if (shadowBuffer != null) return shadowBuffer;
+        SequencedMap<RenderType, ByteBufferBuilder> worldFixed =
+                ((BufferSourceAccessor) mc.renderBuffers().bufferSource()).antimatterShaders$fixedBuffers();
+        SequencedMap<RenderType, ByteBufferBuilder> fixed = new Object2ObjectLinkedOpenHashMap<>(worldFixed.size());
+        List<ByteBufferBuilder> owned = new ArrayList<>(worldFixed.size() + 1);
+        try {
+            for (RenderType rt : worldFixed.keySet()) {
+                int bytes = Math.max(256, Math.min(rt.bufferSize(), 65536));
+                ByteBufferBuilder builder = new ByteBufferBuilder(bytes);
+                owned.add(builder);
+                fixed.put(rt, builder);
+            }
+            ByteBufferBuilder shared = new ByteBufferBuilder(262144);
+            owned.add(shared);
+            shadowBuffer = MultiBufferSource.immediateWithBuffers(fixed, shared);
+            ownedBuilders = owned;
+            return shadowBuffer;
+        } catch (Throwable t) {
+            for (ByteBufferBuilder builder : owned) {
+                builder.close();
+            }
+            throw t;
+        }
+    }
+
+    void close() {
+        if (activeShadowBuffer == shadowBuffer) {
+            activeShadowBuffer = null;
+        }
+        shadowBuffer = null;
+        for (ByteBufferBuilder builder : ownedBuilders) {
+            builder.close();
+        }
+        ownedBuilders = List.of();
+    }
+
     /** The same cast as in the last map with them, and none moved by more than a quarter of the map's finest points since. */
     boolean still(FrameState s) {
+        return still(s, 0.25, false);
+    }
+
+    /** True when the padded view still covers this frame and neither camera nor any tracked caster moved. */
+    boolean steady(FrameState s) {
+        return covers(s) && still(s, 0.01, true);
+    }
+
+    private boolean still(FrameState s, double camLimit, boolean includeFirstPersonPlayer) {
         if (most == 0 || pick.things() != stoodWho || pickBlocks.things() != stoodBlocks) return false;
-        if (Math.abs(s.camX - eyeX) + Math.abs(s.camY - eyeY) + Math.abs(s.camZ - eyeZ) > 0.25 || s.look.dot(eyeLook) < 0.99995f) return false;
+        if (Math.abs(s.camX - eyeX) + Math.abs(s.camY - eyeY) + Math.abs(s.camZ - eyeZ) > camLimit) return false;
+        if (!includeFirstPersonPlayer && s.look.dot(eyeLook) < 0.99995f) return false;
         Minecraft mc = Minecraft.getInstance();
         float pt = mc.getTimer().getGameTimeDeltaPartialTick(true);
         int k = 0;
@@ -182,7 +242,7 @@ public final class ShadowEntities {
             int at = k;
             k += 4;
             // in first person the player's place in the map goes with the eye
-            if (s.firstPerson && e == mc.player) continue;
+            if (!includeFirstPersonPlayer && s.firstPerson && e == mc.player) continue;
             if (Math.abs(Mth.lerp(pt, e.xOld, e.getX()) - stood[at]) > 0.01 || Math.abs(Mth.lerp(pt, e.yOld, e.getY()) - stood[at + 1]) > 0.01
                     || Math.abs(Mth.lerp(pt, e.zOld, e.getZ()) - stood[at + 2]) > 0.01 || Math.abs(Mth.wrapDegrees(turned(e, pt) - (float) stood[at + 3])) > 1) return false;
         }
@@ -332,8 +392,7 @@ public final class ShadowEntities {
         }
         EntityRenderDispatcher ed = mc.getEntityRenderDispatcher();
         BlockEntityRenderDispatcher bed = mc.getBlockEntityRenderDispatcher();
-        MultiBufferSource.BufferSource buf = mc.renderBuffers().bufferSource();
-        buf.endBatch(); // nothing of the world's frame is drawn under the shadow camera
+        MultiBufferSource.BufferSource buf = shadowBuffer(mc);
         savedProjection.set(RenderSystem.getProjectionMatrix());
         VertexSorting sorting = RenderSystem.getVertexSorting();
         RenderSystem.setProjectionMatrix(s.shadowProjection, VertexSorting.ORTHOGRAPHIC_Z);
@@ -341,7 +400,9 @@ public final class ShadowEntities {
         mv.pushMatrix().set(s.shadowModelView);
         RenderSystem.applyModelViewMatrix();
         int prevPhase = Draw.phase;
+        MultiBufferSource.BufferSource prevBuffer = activeShadowBuffer;
         Draw.phase = Draw.SHADOW;
+        activeShadowBuffer = buf;
         Draw.topLevel();
         boolean hitBoxes = ed.shouldRenderHitBoxes();
         ed.setRenderShadow(false);
@@ -386,9 +447,14 @@ public final class ShadowEntities {
             Draw.topLevel();
             buf.endBatch();
         } catch (Throwable t) {
+            try {
+                buf.endBatch();
+            } catch (Throwable ignored) {
+            }
             Log.warn("shadow entities: " + t);
             any = false; // drawn without them from now on (the map stays valid)
         } finally {
+            activeShadowBuffer = prevBuffer;
             Draw.phase = prevPhase;
             Draw.topLevel();
             ed.setRenderShadow(mc.options.entityShadows().get());

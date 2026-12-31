@@ -5,10 +5,12 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ShadowHoldTest {
-    @Test void onlyOrdinaryRedrawsLeaveATickFrameAndNotForLong() {
-        assertTrue(Shadow.canDefer(4, true, 99_999_999));
-        assertFalse(Shadow.canDefer(4, true, 100_000_000));
-        assertFalse(Shadow.canDefer(4, false, 0));
+    @Test void onlyClockAndSunTurnRedrawsLeaveATickFrameAndNotForLong() {
+        assertTrue(Shadow.canDefer(2, true, 99_999_999));
+        assertTrue(Shadow.canDefer(5, true, 99_999_999));
+        assertFalse(Shadow.canDefer(2, true, 100_000_000));
+        assertFalse(Shadow.canDefer(5, false, 0));
+        assertFalse(Shadow.canDefer(4, true, 0), "terrain edit");
         assertFalse(Shadow.canDefer(3, true, 0), "new cell");
         assertFalse(Shadow.canDefer(8, true, 0), "moving casters");
     }

@@ -49,4 +49,17 @@ class ShadowSweepTest {
         assertTrue(seen(s, X, 120, Z, 0.6, 1.8), "the player is where the eye is");
         assertTrue(s.seen(Double.NaN, 0, 0, Double.NaN, 1, 1), "a box that is none is drawn");
     }
+
+    @Test void aHeldMapCoversSmallTurnsButNotAWiderView() {
+        ShadowSweep s = new ShadowSweep();
+        Matrix4f p = new Matrix4f().perspective(1.2f, 1, 0.05f, 512);
+        Matrix4f down = new Matrix4f().rotateX((float) -Math.PI / 2);
+        s.lookAround(p, new Matrix4f(), down);
+        assertTrue(s.seen(36, 0, -40, 37, 1, -39));
+        assertFalse(s.seen(55, 0, -40, 56, 1, -39));
+        assertTrue(s.covers(p, new Matrix4f().rotateY(0.1f)));
+        assertFalse(s.covers(p, new Matrix4f().rotateY(0.3f)));
+        assertFalse(s.covers(new Matrix4f().perspective(1.7f, 1, 0.05f, 512), new Matrix4f()));
+        assertFalse(s.covers(p, new Matrix4f().zero()));
+    }
 }

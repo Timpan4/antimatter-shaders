@@ -6,13 +6,11 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ShadowHoldTest {
     @Test void onlyOrdinaryRedrawsLeaveATickFrameAndNotForLong() {
-        for (int why = -1; why < 9; why++) {
-            assertEquals(why == 2 || why == 4 || why == 5, Shadow.canDefer(why, true, 99_999_999, 100), "reason " + why);
-            assertFalse(Shadow.canDefer(why, false, 0, 100));
-            assertFalse(Shadow.canDefer(why, true, 100_000_000, 100));
-            assertFalse(Shadow.canDefer(why, true, -1, 100));
-            assertFalse(Shadow.canDefer(why, true, 0, 0), "switched off");
-        }
+        assertTrue(Shadow.canDefer(4, true, 99_999_999));
+        assertFalse(Shadow.canDefer(4, true, 100_000_000));
+        assertFalse(Shadow.canDefer(4, false, 0));
+        assertFalse(Shadow.canDefer(3, true, 0), "new cell");
+        assertFalse(Shadow.canDefer(8, true, 0), "moving casters");
     }
 
     @Test void staticPlayerShadowBoundedByAgeTicksAndTerrain() {

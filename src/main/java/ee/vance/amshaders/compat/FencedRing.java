@@ -15,7 +15,6 @@ final class FencedRing {
     private final int regionBytes;
     private final long[] fences = new long[REGIONS];
     private int region, position;
-    private boolean sealed;
 
     FencedRing(int regionBytes) {
         this.regionBytes = regionBytes;
@@ -23,35 +22,35 @@ final class FencedRing {
         id = GL45C.glCreateBuffers();
         GL45C.glNamedBufferStorage(id, total, MAP);
         address = GL45C.nglMapNamedBufferRange(id, 0, total, MAP);
-        if (address == 0) {
-            GL45C.glDeleteBuffers(id);
-            throw new IllegalStateException("persistent mapping failed");
-        }
     }
 
-    /** Byte offset in the buffer, or -1 when nothing is free. A wait is bounded. */
-    int reserve(int bytes, int align, boolean wait) {
-        if (bytes > regionBytes) return -1;
-        int at = (position + align - 1) / align * align;
-        if (sealed || at + (long) bytes > regionBytes) {
-            if (!sealed) {
+    /** Byte offset in the buffer, or -1 when nothing is free. */
+    int reserve(int bytes) {
+        if (address == 0 || bytes > regionBytes) return -1;
+        int at = position;
+        if (at + bytes > regionBytes) {
+            if (fences[region] == 0) {
                 fences[region] = GL32C.glFenceSync(GL32C.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-                // Later writes here would not be covered by this fence.
-                sealed = true;
+                if (fences[region] == 0) return -1;
+                position = regionBytes; // no more writes behind this fence
             }
             int next = (region + 1) % REGIONS;
             long fence = fences[next];
             if (fence != 0) {
-                int state = GL32C.glClientWaitSync(fence, GL32C.GL_SYNC_FLUSH_COMMANDS_BIT, wait ? 1_000_000_000L : 0L);
+                int state = GL32C.glClientWaitSync(fence, GL32C.GL_SYNC_FLUSH_COMMANDS_BIT, 0L);
                 if (state != GL32C.GL_ALREADY_SIGNALED && state != GL32C.GL_CONDITION_SATISFIED) return -1;
                 GL32C.glDeleteSync(fence);
                 fences[next] = 0;
             }
             region = next;
-            sealed = false;
             at = 0;
         }
         position = at + bytes;
         return region * regionBytes + at;
+    }
+
+    void close() {
+        for (long fence : fences) if (fence != 0) GL32C.glDeleteSync(fence);
+        GL45C.glDeleteBuffers(id);
     }
 }

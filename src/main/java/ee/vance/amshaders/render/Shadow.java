@@ -486,8 +486,7 @@ final class Shadow {
                 }
             }
         }
-        casters.setup();
-        if (liveCasters()) casters.limit(); // a map that is kept needs all of them, whatever the camera sees
+        casters.setup(liveAllowed());
         // Any caster set and any of depth only, one or two colors: tiles restore what the last casters touched.
         // Colors round trip exactly through the restore shader only as RGBA8.
         if (p.maxGlsl >= 330 && liveCasters() && comp.isEmpty()
@@ -800,7 +799,11 @@ final class Shadow {
 
     /** Casters are drawn live each frame (not into the cached or spread terrain map). */
     private boolean liveCasters() {
-        return casters.any() && !LIVE_OFF && !every && many.isEmpty() && !higher();
+        return casters.any() && liveAllowed();
+    }
+
+    private boolean liveAllowed() {
+        return !LIVE_OFF && !every && many.isEmpty() && !higher();
     }
 
     /** More than two colors: there is no quicker way for moving casters then. */
@@ -1023,42 +1026,27 @@ final class Shadow {
     private static final long BRIEF_NS = Long.getLong("antimatter_shaders.shadowBrief", 4_000_000L);
     private long composedOn, composedAt, liveKept, lastLiveKept;
 
-    /** For so many ms the last map with the casters stays while the camera sees nothing that was left out of it. 0: not at all. */
-    private static final int HOLD_MS = Integer.getInteger("antimatter_shaders.shadowHoldMs", 50);
-    /** The same in a frame that also runs a game tick, and how old the land's map may be to wait for the next frame. */
-    private static final int TICK_HOLD_MS = Integer.getInteger("antimatter_shaders.shadowTickHoldMs", 100);
-    private final HeldShadow held = new HeldShadow();
+    private static final long HOLD = 50_000_000L, TICK_HOLD = 100_000_000L;
     private WeakReference<ClientLevel> heldIn = new WeakReference<>(null);
-    /** The game ticked since the last frame. */
     private boolean tickFrame;
 
-    /** The map lies still in the world, so a camera that turned or moved a little can go on reading it. */
-    private boolean holds(boolean present) {
+    /** A live map stays for a small turn within the padded view, a tick longer on a tick frame. */
+    private boolean holds(boolean present, long now) {
+        if (!liveValid || tiles == null || composedOn != drawnNs) return false;
+        long age = now - composedAt;
         ClientLevel level = Minecraft.getInstance().level;
-        if (!present || !liveValid || tiles == null || !comp.isEmpty() || composedOn != drawnNs || level == null || heldIn.get() != level) return false;
-        FrameState s = state;
-        return held.covers(System.nanoTime(), tickFrame ? TICK_HOLD_MS : HOLD_MS, s.camX, s.camY, s.camZ, s.projection, s.modelView);
+        if (level == null || heldIn.get() != level || age < 0) return false;
+        if (present && age < (tickFrame ? TICK_HOLD : HOLD) && casters.covers(state)) return true;
+        return tiles.reusable && age < BRIEF_NS && casters.still(state);
     }
 
-    private void hold() {
-        ClientLevel level = Minecraft.getInstance().level;
-        if (!liveValid || tiles == null || !comp.isEmpty() || level == null) return;
-        if (heldIn.get() != level) heldIn = new WeakReference<>(level);
-        FrameState s = state;
-        held.remember(System.nanoTime(), s.camX, s.camY, s.camZ, s.projection, s.modelView);
-    }
-
-    /**
-     * Whether a map that is due can wait for the next frame, because this one already pays for the game tick. Only for the light's turn,
-     * terrain and values or the clock: a new cell, moved casters and maps that are missing never wait.
-     */
-    static boolean canDefer(int why, boolean tickFrame, long ageNs, int limitMs) {
-        return tickFrame && (why == 2 || why == 4 || why == 5) && ageNs >= 0 && ageNs < limitMs * 1_000_000L;
+    static boolean canDefer(int why, boolean tickFrame, long age) {
+        return tickFrame && (why == 2 || why == 4 || why == 5) && age >= 0 && age < TICK_HOLD;
     }
 
     /** The map stays for this frame, read with the light it was drawn with. The next frame in the same tick finds the same reason. */
     private int defer(int why) {
-        if (!valid || !canDefer(why, tickFrame, System.nanoTime() - drawnNs, TICK_HOLD_MS)) return why;
+        if (!valid || !canDefer(why, tickFrame, System.nanoTime() - drawnNs)) return why;
         checkedTick = Long.MIN_VALUE;
         if (!pinned) {
             pinned = true;
@@ -1129,16 +1117,16 @@ final class Shadow {
                 idleId = -1;
             } else if (idleShadow(hasCaster, t0)) {
                 Minecraft.getInstance().renderBuffers().bufferSource().endBatch();
-            } else if (holds(hasCaster) || liveValid && tiles != null && tiles.reusable && composedOn == drawnNs && t0 - composedAt < BRIEF_NS && casters.still(state)) {
+            } else if (holds(hasCaster, t0)) {
                 Minecraft.getInstance().renderBuffers().bufferSource().endBatch();
                 liveKept++;
                 idleId = -1; // noted down for a map that was not drawn
             } else {
                 if (GpuPasses.ON) GpuPasses.mark("shadow_live_casters");
-                held.forget();
                 composeLive();
                 composedOn = drawnNs;
-                hold();
+                ClientLevel level = Minecraft.getInstance().level;
+                if (heldIn.get() != level) heldIn = new WeakReference<>(level);
                 composedAt = t0;
             }
         } else {
@@ -2102,7 +2090,7 @@ final class Shadow {
             verifyA = verifyB = null;
         }
         liveValid = false;
-        held.forget();
+        heldIn.clear();
         deleteTextures(setA);
         if (setB != null) {
             deleteTextures(setB);

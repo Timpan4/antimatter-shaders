@@ -13,10 +13,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Leave the tick, unused-sprite check and atlas upload intact. Only bypass the interpolation loop. Comes after Antimatter's hook at the
- * same place (InterpolationDataAnimMixin, 1000): a blend that is held for a sprite nobody sees must not cost a look at its pixels.
- */
+/** Let Antimatter hold unseen sprites before looking at their pixels. */
 @Mixin(targets = "net.minecraft.client.renderer.texture.SpriteContents$InterpolationData", priority = 1100)
 abstract class AtlasBlendMixin {
     @Shadow @Final SpriteContents this$0;

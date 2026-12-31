@@ -369,9 +369,8 @@ public final class DhTerrain {
     }
 
     /** Whether this pass's program takes the place of each piece from {@link Translator#DH_SECTION}. */
-    public boolean sections(boolean transparent) {
-        Prog g = forPass(transparent);
-        return g != null && g.sections;
+    public boolean sections() {
+        return current != null && currentFbo != 0 && current.sections;
     }
 
     /** Draws that say their place with the matrix read this constant. It belongs to the context, so others may have changed it. */

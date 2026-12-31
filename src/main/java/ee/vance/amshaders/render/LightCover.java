@@ -1,5 +1,10 @@
 package ee.vance.amshaders.render;
 
+import ee.vance.amshaders.uniform.FrameState;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
@@ -16,6 +21,27 @@ final class LightCover {
         boolean opaque(int x, int y, int z);
     }
 
+    private final Cells cells = this::opaque;
+    private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+    private ClientLevel level;
+    private LevelChunk chunk;
+    private int chunkX, chunkZ;
+
+    private boolean opaque(int x, int y, int z) {
+        if (level == null) return false;
+        int cx = x >> 4, cz = z >> 4;
+        if (chunk == null || chunkX != cx || chunkZ != cz) {
+            chunk = level.getChunkSource().getChunk(cx, cz, false);
+            if (chunk == null) return false;
+            chunkX = cx;
+            chunkZ = cz;
+        }
+        pos.set(x, y, z);
+        BlockState s = chunk.getBlockState(pos);
+        return s.canOcclude() && s.isSolidRender(level, pos) && s.getLightBlock(level, pos) >= 15
+                && !s.hasBlockEntity() && s.isCollisionShapeFullBlock(level, pos);
+    }
+
     /** Layers looked at along an axis, and how far the light's way to one may be. */
     private static final int LAYERS = 32, FAR = 48;
     /** Larger casters are not tested, nor those as near as this: their shadow is looked at closely. */
@@ -28,7 +54,18 @@ final class LightCover {
     private boolean active;
 
     void reset() {
+        level = null;
+        chunk = null;
         active = false;
+    }
+
+    void begin(ClientLevel level, FrameState s) {
+        this.level = level;
+        begin(s.shadowModelViewInv, s.camX, s.camY, s.camZ);
+    }
+
+    boolean blocked(AABB box, int key, double pad) {
+        return blocked(cells, box, key, pad);
     }
 
     /** {@code fromLight}: from the light's space to the space around the camera, the light looks along -z. */
@@ -51,7 +88,10 @@ final class LightCover {
         int layer = hints[at] != 0 ? hints[at] : (frame + at & 2 * LAYERS - 1) + 1;
         // the first half along the light's main axis, the second straight up
         boolean up = layer > LAYERS;
-        if (up && (axis == 1 || light.y < 0.24)) return false;
+        if (up && (axis == 1 || light.y < 0.24)) {
+            hints[at] = 0;
+            return false;
+        }
         double x0 = b.minX - pad, y0 = b.minY - pad, z0 = b.minZ - pad;
         double x1 = b.maxX + pad, y1 = b.maxY + pad, z1 = b.maxZ + pad;
         int offset = layer - 1 & LAYERS - 1;

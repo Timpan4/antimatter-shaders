@@ -13,7 +13,6 @@ import org.lwjgl.opengl.GL14C;
 import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GL32C;
-import org.lwjgl.opengl.GL43C;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
@@ -38,61 +37,37 @@ public final class OwnLand implements DistantHorizons.Link, LandBridge.Painter {
     private int depth, depthWidth, depthHeight, corners;
     private long frames;
 
-    /** Bytes of a corner. */
-    private static final int CORNER = 16;
-    /** Land that has buffers of its own moves into the arena, as many bytes of it as this in a pass. */
-    private static final int ADOPT_BYTES = 64 << 20;
-
-    /** Corners on the graphics card: in the arena ({@link LandGpu}), or in a buffer of their own where that is not to be had. Never both. */
     static final class Mesh implements LandBridge.Mesh {
-        private int buffer;
-        private LandArena.Block block;
-        /** How many, 0: not of the expected size. */
-        private int corners;
+        private LandArena page;
+        private int buffer, count;
+        int first;
 
         @Override
         public void upload(ByteBuffer data, int count) {
             learn(data, count);
-            LandGpu.ARENA.free(block);
-            block = null;
-            corners = data.remaining() == count * CORNER ? count : 0;
-            if (corners > 0 && data.isDirect() && LandGpu.available()) {
-                try {
-                    enter(LandGpu.upload(data));
-                } catch (Throwable t) {
-                    LandGpu.fail("upload", t);
-                }
-                if (block != null) return;
+            close();
+            this.count = count;
+            page = LandArena.upload(this, data, count);
+            if (page != null) {
+                buffer = page.buffer;
+                return;
             }
-            if (buffer == 0) buffer = GL15C.glGenBuffers();
-            GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, buffer);
-            GL15C.glBufferData(GL15C.GL_ARRAY_BUFFER, data, GL15C.GL_STATIC_DRAW);
-            GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, 0);
-        }
-
-        private void enter(LandArena.Block b) {
-            if (b == null) return;
-            block = b;
-            if (buffer != 0) GL15C.glDeleteBuffers(buffer);
-            buffer = 0;
-        }
-
-        /** The range in the arena, moved there first if there is room. Null: it stays where it is. */
-        private LandArena.Block arena(int most) {
-            int bytes = corners * CORNER;
-            if (block == null && buffer != 0 && bytes > 0 && bytes <= most) enter(LandGpu.adopt(buffer, bytes));
-            return block;
+            buffer = GL15C.glGenBuffers();
+            int old = GL11C.glGetInteger(GL15C.GL_ARRAY_BUFFER_BINDING);
+            try {
+                GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, buffer);
+                GL15C.glBufferData(GL15C.GL_ARRAY_BUFFER, data, GL15C.GL_STATIC_DRAW);
+            } finally {
+                GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, old);
+            }
         }
 
         @Override
         public void close() {
-            if (buffer != 0) GL15C.glDeleteBuffers(buffer);
-            buffer = 0;
-            corners = 0;
-            if (block == null) return;
-            LandGpu.ARENA.free(block);
-            block = null;
-            if (LandGpu.ARENA.used() == 0) LandGpu.ARENA.drain(); // the last of this world
+            if (page != null) page.free(first, count);
+            else if (buffer != 0) GL15C.glDeleteBuffers(buffer);
+            page = null;
+            buffer = first = 0;
         }
     }
 
@@ -264,14 +239,20 @@ public final class OwnLand implements DistantHorizons.Link, LandBridge.Painter {
         DhTerrain dh = p.dh;
         FrameState s = p.state;
         int stage = s.renderStage;
-        dh.format(16);
+        dh.format(LandArena.STRIDE);
         dh.bind(water, depthTexture(), s);
         GL15C.glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, corners());
         RenderSystem.enableDepthTest();
         RenderSystem.depthMask(true);
         RenderSystem.enableCull();
         try {
-            if (!atOnce(dh, s, water)) LandBridge.draw(water, (m, x, y, z, first, count) -> piece(dh, s, (Mesh) m, x, y, z, first, count));
+            if (LandArena.active() && dh.sections()) {
+                draws.clear();
+                pieces(dh, s, water, true);
+                dh.modelOffset(s, 0, 0, 0);
+                if (draws.draw(dh)) return;
+            }
+            pieces(dh, s, water, false);
         } finally {
             dh.unbind();
             s.renderStage = stage;
@@ -280,68 +261,22 @@ public final class OwnLand implements DistantHorizons.Link, LandBridge.Painter {
         }
     }
 
-    /** One piece, from wherever its corners are. */
-    private static void piece(DhTerrain dh, FrameState s, Mesh m, int x, int y, int z, int first, int count) {
-        dh.modelOffset(s, (float) (x - s.camX), (float) (y - s.camY), (float) (z - s.camZ));
-        dh.vertexBuffer(m.block == null ? m.buffer : m.block.page.id);
-        int base = m.block == null ? 0 : m.block.offset / CORNER;
-        for (int from = first, left = count; left > 0; from += MOST, left -= MOST) {
-            GL32C.glDrawElementsBaseVertex(GL11C.GL_TRIANGLES, Math.min(left, MOST) / 4 * 6, GL11C.GL_UNSIGNED_INT, 0L, base + from);
-        }
-    }
-
     private final LandDraws draws = new LandDraws();
-    private int room;
-    private boolean complete;
 
-    /** All pieces in view with one call for each page of the arena, mostly one. False: nothing is drawn yet, they have to be drawn one by one. */
-    private boolean atOnce(DhTerrain dh, FrameState s, boolean water) {
-        if (!LandGpu.available() || !dh.sections(water)) return false;
-        try {
-            room = ADOPT_BYTES;
-            complete = true;
-            LandBridge.draw(water, (m, x, y, z, first, count) -> gather(s, (Mesh) m, x, y, z, first, count));
-            return complete && issue(dh, s, water);
-        } catch (Throwable t) {
-            LandGpu.fail("drawing", t);
-            return false;
-        } finally {
-            draws.clear();
-        }
-    }
-
-    private void gather(FrameState s, Mesh m, int x, int y, int z, int first, int count) {
-        if (!complete) return;
-        boolean moves = m.block == null;
-        LandArena.Block b = m.arena(room);
-        if (b == null) {
-            complete = false; // one by one then, all of them: water keeps its order
-            return;
-        }
-        if (moves) room -= b.bytes;
-        float dx = (float) (x - s.camX), dy = (float) (y - s.camY), dz = (float) (z - s.camZ);
-        for (int from = first, left = count; left > 0; from += MOST, left -= MOST) {
-            draws.add(b.page.id, b.offset + from * CORNER, CORNER, Math.min(left, MOST) / 4 * 6, dx, dy, dz);
-        }
-    }
-
-    private boolean issue(DhTerrain dh, FrameState s, boolean water) {
-        if (draws.size == 0) return true;
-        if (!water) draws.group();
-        int at = LandGpu.send(draws);
-        if (at < 0) return false;
-        int array = GL11C.glGetInteger(GL30C.GL_VERTEX_ARRAY_BINDING), indirect = GL11C.glGetInteger(GL43C.GL_DRAW_INDIRECT_BUFFER_BINDING);
-        try {
-            // the matrix without a place, the target and the depth test, as for a single piece
-            dh.modelOffset(s, 0, 0, 0);
-            dh.vertexBuffer(draws.run(0).page);
-            for (int i = 0; i < draws.runs; i++) LandGpu.draw(draws, draws.run(i), at, corners);
-        } finally {
-            GL30C.glBindVertexArray(array);
-            GL15C.glBindBuffer(GL43C.GL_DRAW_INDIRECT_BUFFER, indirect);
-            DhTerrain.zeroSection(); // undefined after draws that read it from a buffer
-        }
-        return true;
+    private void pieces(DhTerrain dh, FrameState s, boolean water, boolean batch) {
+        LandBridge.draw(water, (mesh, x, y, z, first, count) -> {
+            Mesh m = (Mesh) mesh;
+            float dx = (float) (x - s.camX), dy = (float) (y - s.camY), dz = (float) (z - s.camZ);
+            if (!batch) {
+                dh.modelOffset(s, dx, dy, dz);
+                dh.vertexBuffer(m.buffer);
+            }
+            for (int from = m.first + first, left = count; left > 0; from += MOST, left -= MOST) {
+                int indices = Math.min(left, MOST) / 4 * 6;
+                if (batch) draws.add(water || m.page == null, m.buffer, from, indices, dx, dy, dz);
+                else GL32C.glDrawElementsBaseVertex(GL11C.GL_TRIANGLES, indices, GL11C.GL_UNSIGNED_INT, 0L, from);
+            }
+        });
     }
 
     /** Two triangles for every four corners. */

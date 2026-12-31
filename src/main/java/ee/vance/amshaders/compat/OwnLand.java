@@ -282,16 +282,19 @@ public final class OwnLand implements DistantHorizons.Link, LandBridge.Painter {
     /** Two triangles for every four corners. */
     private int corners() {
         if (corners != 0) return corners;
-        int quads = MOST / 4 * 2;
+        int quads = MOST / 4;
         IntBuffer b = MemoryUtil.memAllocInt(quads * 6);
-        for (int q = 0; q < quads; q++) {
-            int c = q * 4;
-            b.put(c).put(c + 1).put(c + 2).put(c + 2).put(c + 3).put(c);
+        try {
+            for (int q = 0; q < quads; q++) {
+                int c = q * 4;
+                b.put(c).put(c + 1).put(c + 2).put(c + 2).put(c + 3).put(c);
+            }
+            corners = GL15C.glGenBuffers();
+            GL15C.glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, corners);
+            GL15C.glBufferData(GL15C.GL_ELEMENT_ARRAY_BUFFER, b.flip(), GL15C.GL_STATIC_DRAW);
+        } finally {
+            MemoryUtil.memFree(b);
         }
-        corners = GL15C.glGenBuffers();
-        GL15C.glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, corners);
-        GL15C.glBufferData(GL15C.GL_ELEMENT_ARRAY_BUFFER, b.flip(), GL15C.GL_STATIC_DRAW);
-        MemoryUtil.memFree(b);
         Log.info("Distant land: the pack draws it with its own programs");
         return corners;
     }

@@ -85,7 +85,7 @@ final class LightCover {
         if (b.minX < eyeX + NEAR && b.maxX > eyeX - NEAR && b.minY < eyeY + NEAR && b.maxY > eyeY - NEAR
                 && b.minZ < eyeZ + NEAR && b.maxZ > eyeZ - NEAR) return false;
         int at = (key * 0x9e3779b9) >>> 18;
-        int layer = hints[at] != 0 ? hints[at] : (frame + at & 2 * LAYERS - 1) + 1;
+        int layer = hints[at] != 0 ? hints[at] : ((frame + at) & (2 * LAYERS - 1)) + 1;
         // the first half along the light's main axis, the second straight up
         boolean up = layer > LAYERS;
         if (up && (axis == 1 || light.y < 0.24)) {
@@ -94,7 +94,10 @@ final class LightCover {
         }
         double x0 = b.minX - pad, y0 = b.minY - pad, z0 = b.minZ - pad;
         double x1 = b.maxX + pad, y1 = b.maxY + pad, z1 = b.maxZ + pad;
-        int offset = layer - 1 & LAYERS - 1;
+        // Leave room for the projected layer and the inclusive block loops.
+        int limit = Integer.MAX_VALUE - FAR;
+        if (x0 <= -limit || y0 <= -limit || z0 <= -limit || x1 >= limit || y1 >= limit || z1 >= limit) return false;
+        int offset = (layer - 1) & (LAYERS - 1);
         boolean hit = switch (up ? 1 : axis) {
             case 0 -> covered(cells, 0, offset, x0, x1, y0, y1, z0, z1, light.x, light.y, light.z);
             case 1 -> covered(cells, 1, offset, y0, y1, z0, z1, x0, x1, light.y, light.z, light.x);

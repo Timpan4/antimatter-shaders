@@ -12,6 +12,7 @@ import java.util.List;
 /** One indirect command followed by the place of its piece, read as an instanced attribute. */
 final class LandDraws {
     private static final int WORDS = 8, BYTES = WORDS * 4;
+    private static final int REGION_BYTES = 2 << 20;
     private static FencedRing ring;
 
     static final class Run {
@@ -20,14 +21,21 @@ final class LandDraws {
     }
 
     final List<Run> pool = new ArrayList<>();
-    int runs, size;
+    int runs;
+    private int size;
+    private boolean overflow;
 
     void clear() {
         runs = size = 0;
+        overflow = false;
     }
 
     /** Gather solid pieces by page. Only neighbours can go together on water. */
     void add(boolean ordered, int buffer, int first, int indices, float x, float y, float z) {
+        if (size == REGION_BYTES / BYTES) {
+            overflow = true;
+            return;
+        }
         int i = ordered && runs > 0 ? runs - 1 : 0;
         while (i < runs && pool.get(i).buffer != buffer) i++;
         if (i == pool.size()) pool.add(new Run());
@@ -51,8 +59,9 @@ final class LandDraws {
     }
 
     boolean draw(DhTerrain dh) {
+        if (overflow) return false;
         if (size == 0) return true;
-        if (ring == null) ring = new FencedRing(2 << 20);
+        if (ring == null) ring = new FencedRing(REGION_BYTES);
         int at = ring.reserve(size * BYTES);
         if (at < 0) return false;
         int old = GL43C.glGetInteger(GL43C.GL_DRAW_INDIRECT_BUFFER_BINDING);

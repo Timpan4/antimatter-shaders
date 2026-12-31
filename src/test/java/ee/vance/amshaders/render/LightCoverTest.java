@@ -21,6 +21,12 @@ class LightCoverTest {
         return false;
     }
 
+    @Test void outOfRangeBoxesSkipTheBlockScan() {
+        cover.begin(new Matrix4f().rotateX((float) -Math.PI / 2), 0, 72, 0);
+        AABB box = BOX.move(0, 0, Integer.MAX_VALUE);
+        assertFalse(cover.blocked((x, y, z) -> fail("wrapped block coordinate"), box, 0, 0.25));
+    }
+
     @Test
     void aRoofCoversUntilItHasAHole() {
         Matrix4f noon = new Matrix4f().rotateX((float) -Math.PI / 2);

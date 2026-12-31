@@ -5,6 +5,16 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class LandDrawsTest {
+    @Test void oversizedBatchFallsBackWithoutGrowingTheRun() {
+        LandDraws d = new LandDraws();
+        int limit = (2 << 20) / 32;
+        for (int i = 0; i <= limit; i++) d.add(false, 7, 0, 6, 0, 0, 0);
+        assertEquals(limit, d.pool.getFirst().count);
+        assertFalse(d.draw(null));
+        d.clear();
+        assertTrue(d.draw(null));
+    }
+
     @Test void onlySolidsCanChangeOrder() {
         LandDraws d = new LandDraws();
         for (boolean water : new boolean[]{true, false}) {

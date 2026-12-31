@@ -19,14 +19,16 @@ final class FencedRing {
     FencedRing(int regionBytes) {
         this.regionBytes = regionBytes;
         long total = (long) regionBytes * REGIONS;
-        id = GL45C.glCreateBuffers();
-        GL45C.glNamedBufferStorage(id, total, MAP);
-        address = GL45C.nglMapNamedBufferRange(id, 0, total, MAP);
+        int buffer = GL45C.glCreateBuffers();
+        GL45C.glNamedBufferStorage(buffer, total, MAP);
+        address = GL45C.nglMapNamedBufferRange(buffer, 0, total, MAP);
+        if (address == 0) GL45C.glDeleteBuffers(buffer);
+        id = address == 0 ? 0 : buffer;
     }
 
     /** Byte offset in the buffer, or -1 when nothing is free. */
     int reserve(int bytes) {
-        if (address == 0 || bytes > regionBytes) return -1;
+        if (address == 0 || bytes <= 0 || bytes > regionBytes) return -1;
         int at = position;
         if (at + bytes > regionBytes) {
             if (fences[region] == 0) {

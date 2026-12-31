@@ -50,6 +50,8 @@ public final class DhTerrain {
         int texGen = -1;
         final int locMv, locProj, locTexMat, locFogStart, locFogEnd, locFogColor, locColorMod, locHasOffset, locMicro, locBlocks;
         final int locS0, locS1, locS2;
+        /** The program reads where a piece of land lies from an attribute, so many pieces can be drawn at once. */
+        final boolean sections;
         /** blend.&lt;program&gt;: src, dst, srcAlpha, dstAlpha GL factors, or null for the program's default. */
         int[] blend;
         /** The pack's rules for single buffers (Kappa and its relatives keep in some what a pixel is), null: none. */
@@ -96,6 +98,7 @@ public final class DhTerrain {
             locS0 = GL20C.glGetUniformLocation(program, "Sampler0");
             locS1 = GL20C.glGetUniformLocation(program, "Sampler1");
             locS2 = GL20C.glGetUniformLocation(program, "Sampler2");
+            sections = GL20C.glGetAttribLocation(program, Translator.DH_SECTION_NAME) == Translator.DH_SECTION;
         }
     }
 
@@ -365,6 +368,17 @@ public final class DhTerrain {
         return g == null ? 0 : g.program;
     }
 
+    /** Whether this pass's program takes the place of each piece from {@link Translator#DH_SECTION}. */
+    public boolean sections(boolean transparent) {
+        Prog g = forPass(transparent);
+        return g != null && g.sections;
+    }
+
+    /** Draws that say their place with the matrix read this constant. It belongs to the context, so others may have changed it. */
+    public static void zeroSection() {
+        GL20C.glVertexAttrib3f(Translator.DH_SECTION, 0, 0, 0);
+    }
+
     /**
      * DH's render setup: the framebuffer of the opaque program's draw buffers over DH's depth (DH binds it as its
      * render target).
@@ -425,6 +439,7 @@ public final class DhTerrain {
         // Reselect without asking the driver to synchronize its current state.
         GlStateManager._glUseProgram(g.program);
         GlStateManager._glBindVertexArray(vao);
+        zeroSection();
         return true;
     }
 
@@ -435,6 +450,7 @@ public final class DhTerrain {
         // cannot remember an element buffer on vertex array zero.
         if (vao == 0) vao = GL30C.glGenVertexArrays();
         GlStateManager._glBindVertexArray(vao);
+        zeroSection();
         current = g;
         offset.clear();
         opaque = !transparent;

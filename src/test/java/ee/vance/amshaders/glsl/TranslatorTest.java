@@ -55,6 +55,25 @@ class TranslatorTest {
     }
 
     @Test
+    void farLandTakesThePlaceOfItsPieceFromAnAttribute() {
+        for (boolean near : new boolean[]{false, true}) {
+            var target = new Translator.Target();
+            target.kind = Translator.Kind.GBUFFERS;
+            target.dh = true;
+            target.farBlocks = near;
+            target.terrain = target.extended = false;
+            target.maxGlsl = 460;
+            String vsh = Translator.translate(VSH, null, FSH, new int[]{0, 2}, target).vsh;
+            assertTrue(vsh.contains("layout(location = 5) in vec3 atm_secOffset;\n"));
+            assertTrue(vsh.contains("    Position = am_p + atm_secOffset;\n"));
+            assertEquals(3, vsh.split("atm_secOffset", -1).length, "nothing else reads it");
+        }
+        var target = new Translator.Target();
+        target.kind = Translator.Kind.GBUFFERS;
+        assertFalse(Translator.translate(VSH, null, FSH, new int[]{0, 2}, target).vsh.contains("atm_secOffset"));
+    }
+
+    @Test
     void distanceAliasDoesNotEnablePackDepthOrChangeFar() {
         String fog = """
                 uniform float far;

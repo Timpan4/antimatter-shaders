@@ -116,6 +116,9 @@ public final class Translator {
 
     /** Distant Horizons vertex locations (bound by the add-on's DH program when DH hands it a buffer). */
     public static final int DH_POS = 0, DH_COLOR = 1, DH_DATA = 2, DH_OFFSET = 3;
+    /** Where a piece of far land lies when many are drawn at once, one value for each of them. Zero where the matrix says it. */
+    public static final int DH_SECTION = 5;
+    public static final String DH_SECTION_NAME = "atm_secOffset";
 
     /**
      * The extended terrain attributes: name, location (Antimatter's ShaderBridge.EXT_*), and how the pack's variable is
@@ -1096,6 +1099,7 @@ public final class Translator {
             out.append("layout(location = ").append(DH_COLOR).append(") in vec4 am_dhColor;\n");
             out.append("layout(location = ").append(DH_DATA).append(") in uvec4 am_dhData;\n");
             out.append("layout(location = ").append(DH_OFFSET).append(") in uvec4 am_dhOffset;\n");
+            out.append("layout(location = ").append(DH_SECTION).append(") in vec3 ").append(DH_SECTION_NAME).append(";\n");
             out.append("uniform int am_dhHasOffset;\n");
             out.append("uniform float am_dhMicro;\n");
             if (t.farBlocks) out.append("uniform float am_farBlock[16];\n");
@@ -1276,7 +1280,7 @@ public final class Translator {
             out.append("    am_p.z += (am_m & 16u) != 0u ? ((am_m & 32u) != 0u ? -am_dhMicro : am_dhMicro) : 0.0;\n");
             // the game's water ends a ninth of a block below the block's edge: without this a thin line of the ground shows where the two meet
             if (t.farBlocks) out.append("    if (am_dhData.x == 12u) am_p.y -= 1.0 / 9.0;\n");
-            out.append("    Position = am_p;\n");
+            out.append("    Position = am_p + ").append(DH_SECTION_NAME).append(";\n");
             out.append("    Color = am_dhColor;\n");
             out.append("    uint am_l = am_dhPos.w & 255u;\n");
             out.append("    UV2 = ivec2(int(am_l & 15u) * 16, int(am_l >> 4u) * 16);\n");

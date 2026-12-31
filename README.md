@@ -8,8 +8,6 @@
 
 Play with your favorite shader packs at much higher FPS. Antimatter Shaders is an add-on for [Antimatter](https://github.com/vancevoj/antimatter). It runs packs made for OptiFine and Iris and comes with two of its own, Antimatter Cinema and Antimatter Vivid.
 
-This repository is for **changelogs and issue reports**. Downloads are only on the website. The source code is not currently public, although this may change in the near future.
-
 ## Download
 
 Get the files from https://antimatter.rip/downloads
@@ -22,9 +20,24 @@ Get the files from https://antimatter.rip/downloads
 
 You do not need Iris or OptiFine. Iris and Oculus do not work next to Antimatter Shaders, because it already does their job.
 
+## Source code
+
+Every Minecraft version and mod loader has a branch of its own. Each one is built against the branch of the same name of [Antimatter](https://github.com/vancevoj/antimatter), and its README says how.
+
+| Branch | Minecraft | Mod loader | Version |
+|---|---|---|---|
+| [`26.4.1-neoforge`](../../tree/26.4.1-neoforge) | 26.4.1 | NeoForge | 0.5.0 |
+| [`26.4.1-fabric`](../../tree/26.4.1-fabric) | 26.4.1 | Fabric | 0.5.0 |
+| [`26.4.1-standalone`](../../tree/26.4.1-standalone) | 26.4.1 | none, a double-click installer | 0.5.0 |
+| [`1.21.1-neoforge`](../../tree/1.21.1-neoforge) | 1.21.1 | NeoForge | 0.5.0 |
+| [`1.21.1-fabric`](../../tree/1.21.1-fabric) | 1.21.1 | Fabric | 0.5.0 |
+| [`1.21.1-standalone`](../../tree/1.21.1-standalone) | 1.21.1 | none, a double-click installer | 0.5.0 |
+
+What changed from version to version is in the [changelog](CHANGELOG.md).
+
 ## Writing shader packs
 
-[Writing shader packs for Antimatter](https://github.com/vancevoj/antimatter/blob/main/docs/SHADERS.md) explains how to make one, with two example packs.
+[Writing shader packs for Antimatter](docs/SHADERS.md) explains how to make one, with two example packs. [Native Antimatter packs](docs/NATIVE-PACKS.md) describes the faster format of Cinema and Vivid.
 
 ## License
 

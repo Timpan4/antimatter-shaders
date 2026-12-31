@@ -1,5 +1,5 @@
 name: Idea
-description: Suggest an improvement.
+description: Suggest an improvement for Antimatter Shaders.
 labels: [idea]
 body:
   - type: textarea

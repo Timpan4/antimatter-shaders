@@ -1,5 +1,20 @@
 # Antimatter Shaders changelog
 
+## 0.5.0 | Minecraft 1.21.1 and 26.4.1, for NeoForge, Fabric and without a mod loader
+
+Requires Antimatter 0.5.11 or newer. Tested with Antimatter 0.6.1.
+
+- Antimatter Cinema: new clouds. They have real volume, are lit by the sun, drift with the wind and throw their shadows on the land. You can fly through them and above them.
+- Antimatter Cinema: high in the sky there are only a few painted strokes now, and they move.
+- Antimatter Cinema: beams of light through windows and at sunset. Stained glass, ice and slime color the light that falls through them, and glass shows the sky.
+- Antimatter Cinema: darker and more dramatic light, deep blue water, and storms that really look like storms.
+- Antimatter Vivid: brighter and more colorful, clearly different from Cinema.
+- Antimatter Cinema and Antimatter Vivid: new rain, thin and see-through. It no longer turns the land white, and you see it in front of water too.
+- Antimatter Cinema and Antimatter Vivid: leaves close to you no longer blink and look grainy when you move.
+- Antimatter Cinema and Antimatter Vivid: animals, monsters, players, chests and what you hold stand in the same light as the land. White sheep and chickens keep their pattern.
+- Antimatter Vivid: clouds you look down on are no longer covered by the water below them.
+- For authors of native packs: a volume of noise, passes that remember their last picture, rain and snow of your own, and colored light through glass. All of it is in [Native Antimatter packs](docs/NATIVE-PACKS.md).
+
 ## 0.4.9 | Minecraft 1.21.1 and 26.4.1, for NeoForge, Fabric and without a mod loader
 
 Requires Antimatter 0.5.11 or newer. Tested with Antimatter 0.6.0.

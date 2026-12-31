@@ -1,0 +1,6 @@
+option.SUN=Sunlight
+option.SUN.comment=How much brighter the sides of blocks are that face the sun.
+option.WARMTH=Warmth
+option.WARMTH.comment=Takes blue out of the picture and adds red.
+option.SOFT_CORNERS=Soft Corners
+option.SOFT_CORNERS.comment=Darkens the picture a little towards its corners.

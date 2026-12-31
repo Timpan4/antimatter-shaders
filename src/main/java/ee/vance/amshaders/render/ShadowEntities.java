@@ -7,8 +7,10 @@ import ee.vance.amshaders.Log;
 import ee.vance.amshaders.pack.PackInfo;
 import ee.vance.amshaders.pack.ShadowPick;
 import ee.vance.amshaders.pack.ShadowSweep;
+import ee.vance.amshaders.pack.ShadowVolume;
 import ee.vance.amshaders.uniform.FrameState;
 import ee.vance.antimatter.api.ShaderBridge;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -21,6 +23,8 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
@@ -46,7 +50,7 @@ public final class ShadowEntities {
     boolean blockEntities = true;
     boolean player;
     private boolean any;
-    /** Native packs: how many cast ({@link PackInfo.Shadow#most}), and who; 0: everybody in reach. */
+    /** How many cast ({@link PackInfo.Shadow#most}, {@link #limit}), and who; 0: everybody in reach. */
     private int most;
     private ShadowPick<Entity> pick;
     private ShadowPick<BlockEntity> pickBlocks;
@@ -67,9 +71,19 @@ public final class ShadowEntities {
     /** Debug: no entities or block entities in the shadow map. */
     private static final boolean OFF = Boolean.getBoolean("antimatter_shaders.noShadowCasters");
 
+    /** How many entities cast when the pack does not say (shadow.casters), and half as many block entities near by. 0: everybody in reach. */
+    private static final int DEFAULT_CASTERS = Math.max(0, Integer.getInteger("antimatter_shaders.defaultShadowCasters", 64));
+    /** Chests, machines and their kind cast no shadow, as with Iris and Sodium's own way of drawing. */
+    private static final boolean NO_BLOCK_ENTITIES = Boolean.getBoolean("antimatter_shaders.noBlockEntityShadows");
+
+    /** The casters are drawn anew over the land's map: a pack that says nothing gets {@link #DEFAULT_CASTERS}. */
+    void limit() {
+        if (prop("shadow.casters") == null && entities) most = DEFAULT_CASTERS;
+    }
+
     void setup() {
         entities = !"false".equals(prop("shadowEntities"));
-        blockEntities = !"false".equals(prop("shadowBlockEntities"));
+        blockEntities = !"false".equals(prop("shadowBlockEntities")) && !NO_BLOCK_ENTITIES;
         player = "true".equals(prop("shadowPlayer"));
         any = (entities || blockEntities || player) && !OFF;
         String number = prop("shadow.casters");
@@ -121,6 +135,26 @@ public final class ShadowEntities {
 
     private boolean seen(FrameState s, AABB b) {
         return sweep.seen(b.minX - s.camX, b.minY - s.camY, b.minZ - s.camZ, b.maxX - s.camX, b.maxY - s.camY, b.maxZ - s.camZ);
+    }
+
+    private final ShadowVolume volume = new ShadowVolume();
+    private final LightCover cover = new LightCover();
+    private final LevelCells cells = new LevelCells();
+    private final Matrix4f wide = new Matrix4f();
+
+    /** What a renderer draws outside its box is not known: only plain mobs are tested. */
+    private boolean unseen(Entity e) {
+        if (!(e instanceof Mob m) || m.noCulling || m.isLeashed() || m.isPassenger() || m.isVehicle() || m.isMultipartEntity()) return false;
+        AABB b = m.getBoundingBoxForCulling();
+        return volume.misses(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ)
+                || cover.blocked(cells, b.expandTowards(m.xOld - m.getX(), m.yOld - m.getY(), m.zOld - m.getZ()), m.getId(), 0.75);
+    }
+
+    private boolean unseen(BlockEntityRenderer<BlockEntity> r, BlockEntity be) {
+        if (r.shouldRenderOffScreen(be)) return false;
+        AABB b = r.getRenderBoundingBox(be);
+        return b != null && (volume.misses(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ)
+                || cover.blocked(cells, b, be.getBlockPos().hashCode(), 0.25));
     }
 
     private double[] stood = new double[4 * 64];
@@ -216,7 +250,11 @@ public final class ShadowEntities {
      */
     private boolean casts(Entity e, Minecraft mc) {
         if (!entities && (!player || e != mc.player)) return false;
-        return !e.isInvisible() && !e.isSpectator();
+        if (e.isInvisible() || e.isSpectator()) return false;
+        // dropped items as far as the game draws them itself: near ones outside the picture still throw a shadow into it
+        if (!(e instanceof ItemEntity)) return true;
+        Camera camera = mc.gameRenderer.getMainCamera();
+        return !camera.isInitialized() || e.shouldRenderAtSqrDistance(e.distanceToSqr(camera.getPosition()));
     }
 
     /** The local player is the only possible caster on the player-only path. Check the same
@@ -298,6 +336,14 @@ public final class ShadowEntities {
         if (cached && part == 0) {
             drawnSignature = checkedTick == level.getGameTime() ? now : signature(s);
         }
+        volume.reset();
+        cover.reset();
+        // never for a map that is kept: it may be read from another view
+        if (!cached) {
+            volume.set(ShadowVolume.padded(s.projection, wide), s.modelView, s.shadowModelViewInv, s.camX, s.camY, s.camZ);
+            cover.begin(s.shadowModelViewInv, s.camX, s.camY, s.camZ);
+            cells.level(level);
+        }
         EntityRenderDispatcher ed = mc.getEntityRenderDispatcher();
         BlockEntityRenderDispatcher bed = mc.getBlockEntityRenderDispatcher();
         MultiBufferSource.BufferSource buf = mc.renderBuffers().bufferSource();
@@ -319,11 +365,11 @@ public final class ShadowEntities {
         try {
             if (most > 0) {
                 choose(s);
-                sweep.look(s.projection, s.modelView, s.shadowModelViewInv);
+                sweep.lookAround(s.projection, s.modelView, s.shadowModelViewInv);
                 stand(s, pt);
                 lastEntities = lastBlockEntities = 0;
                 if (part == 0) for (Entity e : pick.things()) {
-                    if (e.isRemoved() || !casts(e, mc) || !e.noCulling && !seen(s, e.getBoundingBoxForCulling())) continue;
+                    if (e.isRemoved() || !casts(e, mc) || !e.noCulling && !seen(s, e.getBoundingBoxForCulling()) || unseen(e)) continue;
                     drawEntity(s, ed, buf, pt, e);
                     lastEntities++;
                 }
@@ -335,7 +381,7 @@ public final class ShadowEntities {
                     }
                     double dx = e.getX() - s.camX;
                     double dz = e.getZ() - s.camZ;
-                    if (dx * dx + dz * dz > r2 || n++ % parts != part) {
+                    if (dx * dx + dz * dz > r2 || n++ % parts != part || unseen(e)) {
                         continue;
                     }
                     drawEntity(s, ed, buf, pt, e);
@@ -365,6 +411,7 @@ public final class ShadowEntities {
             Draw.topLevel();
             ed.setRenderShadow(mc.options.entityShadows().get());
             ed.setRenderHitBoxes(hitBoxes);
+            cells.level(null);
             mv.popMatrix();
             RenderSystem.applyModelViewMatrix();
             RenderSystem.setProjectionMatrix(savedProjection, sorting);
@@ -414,7 +461,7 @@ public final class ShadowEntities {
 
     private void drawBlockEntity(FrameState s, ClientLevel level, BlockEntityRenderDispatcher bed, MultiBufferSource.BufferSource buf, float pt, BlockEntity be, Vec3 cam) {
         BlockEntityRenderer<BlockEntity> r = bed.getRenderer(be);
-        if (r == null || !r.shouldRender(be, cam)) return;
+        if (r == null || !r.shouldRender(be, cam) || unseen(r, be)) return;
         var pos = be.getBlockPos();
         pose.pushPose();
         pose.translate(pos.getX() - s.camX, pos.getY() - s.camY, pos.getZ() - s.camZ);

@@ -27,6 +27,13 @@ public final class ShadowSweep {
         }
     }
 
+    private final Matrix4f wide = new Matrix4f();
+
+    /** As {@link #look}, with {@link ShadowVolume#PAD} more on every side: for a map that is kept while the camera turns a little. */
+    public void lookAround(Matrix4fc projection, Matrix4fc view, Matrix4fc fromLight) {
+        look(ShadowVolume.padded(projection, wide), view, fromLight);
+    }
+
     /** The box, from the camera. */
     public boolean seen(double x0, double y0, double z0, double x1, double y1, double z1) {
         for (int i = 0; i < 6; i++) {

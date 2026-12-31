@@ -5,6 +5,16 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ShadowHoldTest {
+    @Test void onlyOrdinaryRedrawsLeaveATickFrameAndNotForLong() {
+        for (int why = -1; why < 9; why++) {
+            assertEquals(why == 2 || why == 4 || why == 5, Shadow.canDefer(why, true, 99_999_999, 100), "reason " + why);
+            assertFalse(Shadow.canDefer(why, false, 0, 100));
+            assertFalse(Shadow.canDefer(why, true, 100_000_000, 100));
+            assertFalse(Shadow.canDefer(why, true, -1, 100));
+            assertFalse(Shadow.canDefer(why, true, 0, 0), "switched off");
+        }
+    }
+
     @Test void staticPlayerShadowBoundedByAgeTicksAndTerrain() {
         assertTrue(Shadow.stillCurrent(8_999_999L, 9, 9, 101, 101));
         assertFalse(Shadow.stillCurrent(9_000_000L, 9, 9, 101, 101));
